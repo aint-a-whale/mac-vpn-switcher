@@ -1,6 +1,6 @@
 # Amnezia Switcher on macOS
 
-This guide reproduces the working setup on a fresh Mac using a checkout of mac-vpn-switcher. It starts with Docker Desktop and an AmneziaWG client profile, then installs the menu bar switcher and connects Cursor, Claude Desktop, Grok Bot, Telegram, and a dedicated Chrome profile to the tunnel. Codex and the work VPNs stay on macOS networking.
+This guide covers setting up the menu-bar switcher on a fresh Mac with Docker Desktop and an AmneziaWG client profile. It also covers optional app routing, native Amnezia, and time-zone switching for selected apps.
 
 ## Contents
 
@@ -9,7 +9,7 @@ This guide reproduces the working setup on a fresh Mac using a checkout of mac-v
 - [2. Put the source files in place](#2-put-the-source-files-in-place)
 - [3. Get and import an AmneziaWG profile](#3-get-and-import-an-amneziawg-profile)
 - [4. Start the Docker tunnel](#4-start-the-docker-tunnel)
-- [5. Install the Cursor and Claude app guard](#5-install-the-cursor-and-claude-app-guard)
+- [5. Install the optional app guard](#5-install-the-optional-app-guard)
 - [6. Install the macOS menu bar switcher](#6-install-the-macos-menu-bar-switcher)
 - [7. Open and configure the apps](#7-open-and-configure-the-apps)
 - [8. Verify the complete setup](#8-verify-the-complete-setup)
@@ -137,7 +137,7 @@ trace_url='https://www.cloudflare.com/cdn-cgi/trace'
 
 Both should return `200`. The `h` in curl's `socks5h://` tells curl to send the destination hostname to the SOCKS proxy for resolution. Start with these probes when debugging an app.
 
-## 5. Install the Cursor and Claude app guard
+## 5. Install the optional app guard
 
 The guard listens on `127.0.0.1:8877`. It keeps Cursor and Claude's proxy address stable while allowing a choice of Docker or native Amnezia backend.
 
