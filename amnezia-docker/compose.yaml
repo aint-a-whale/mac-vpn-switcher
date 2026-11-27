@@ -1,0 +1,18 @@
+services:
+  amnezia:
+    image: local/amnezia-app-proxy:1.0.18
+    build: ./image
+    user: "${AMNEZIA_UID:-501}:${AMNEZIA_GID:-20}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    ports:
+      - "127.0.0.1:8888:8888"
+      - "127.0.0.1:1080:1080"
+    volumes:
+      - ./proxy.conf:/etc/amnezia/proxy.conf:ro
+      - type: bind
+        source: ${AMNEZIA_PROFILE:?Set AMNEZIA_PROFILE to a native AmneziaWG configuration file}
+        target: /run/amnezia/profile.conf
+        read_only: true
