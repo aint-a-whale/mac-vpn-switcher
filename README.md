@@ -12,7 +12,7 @@ To get started, see the [installation and usage guide](amnezia-docker/README.md)
 
 **Menu-bar switcher**
 
-<img src="docs/screenshots/switcher-menu.png" alt="Amnezia Switcher menu with Docker mode selected, app shortcuts, and a clock badge on a time-zone app" width="404">
+<img src="docs/screenshots/switcher-menu.png" alt="Amnezia Switcher menu in light mode with Docker selected and a time-zone badge on Chrome" width="366">
 
 **App routing controls**
 
