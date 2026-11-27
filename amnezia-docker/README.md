@@ -8,7 +8,7 @@ This guide reproduces the working setup on a fresh Mac using a checkout of mac-v
 - [1. Prepare macOS and Docker Desktop](#1-prepare-macos-and-docker-desktop)
 - [2. Put the source files in place](#2-put-the-source-files-in-place)
 - [3. Get and import an AmneziaWG profile](#3-get-and-import-an-amneziawg-profile)
-- [4. Build and start the Docker tunnel](#4-build-and-start-the-docker-tunnel)
+- [4. Start the Docker tunnel](#4-start-the-docker-tunnel)
 - [5. Install the Cursor and Claude app guard](#5-install-the-cursor-and-claude-app-guard)
 - [6. Install the macOS menu bar switcher](#6-install-the-macos-menu-bar-switcher)
 - [7. Open and configure the apps](#7-open-and-configure-the-apps)
@@ -46,7 +46,7 @@ macOS
 
 The container uses [Wireproxy-AWG](https://github.com/artem-russkikh/wireproxy-awg) and its userspace AmneziaWG network stack. It gets its own tunnel and DNS configuration inside Docker Desktop. Its published proxy ports bind to macOS loopback. The container runs as the local user's numeric UID and GID, with a read-only root filesystem, a read-only profile mount, and all Linux capabilities dropped. Docker still uses the Mac's network to reach the remote Amnezia peer, so verify that the peer is reachable with each work VPN you use. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
 
-The guard covers traffic sent to the app proxy. Its loopback and private-network exceptions use macOS routing. Chrome's dedicated profile uses the SOCKS proxy for HTTP and HTTPS browsing, with QUIC disabled and non-proxied WebRTC UDP restricted. Check Telegram calls, browser calls, app extensions, and other UDP-dependent features individually if they matter to you. [Chromium SOCKS proxy behavior](https://www.chromium.org/developers/design-documents/network-stack/socks-proxy/)
+The guard covers traffic sent to the app proxy. Its loopback and private-network exceptions use macOS routing. Native guard mode resolves destinations using macOS DNS before binding outbound connections to the native tunnel. Use the switcher shortcuts to start managed apps with proxy flags in place. The guard can relaunch apps opened from the Dock shortly after startup. Chrome's dedicated profile uses SOCKS for HTTP and HTTPS browsing, with QUIC disabled and non-proxied WebRTC UDP restricted. Check Telegram calls, browser calls, app extensions, and other UDP-dependent features individually. [Chromium SOCKS proxy behavior](https://www.chromium.org/developers/design-documents/network-stack/socks-proxy/)
 
 There are **two independent controls**. The shield starts or stops the Docker tunnel. The separate app guard controls whether Cursor and Claude proxy traffic must use Amnezia or may follow the Mac's current routes. Leave the app guard **on** for the Amnezia-only behavior described below.
 
@@ -55,7 +55,7 @@ There are **two independent controls**. The shield starts or stops the Docker tu
 Use a normal Terminal window in an active macOS desktop login. The guard is a per-user LaunchAgent in that login session. Run the project commands as your user.
 
 1. Install a supported Docker Desktop release for your Mac's processor and open it. Wait for the engine to start. On a fresh setup, use a current Docker Desktop release. Docker documents a same-network reachability issue for loopback-published ports on older Engine releases. Keep the configured host bindings at `127.0.0.1`. [Install Docker Desktop on Mac](https://docs.docker.com/desktop/setup/install/mac-install/) · [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)
-2. In Docker Desktop's advanced settings, make the CLI tools available in `/usr/local/bin` and enable the default Docker socket at `/var/run/docker.sock`. The controller uses those exact paths to select the local engine. If your Mac uses user-directory CLI tools and a user socket, update `COMPOSE` in [amnezia.sh](amnezia.sh), `DOCKER_SOCKET` in [native-control.py](native-control.py), and the Docker examples in this guide to those local paths. [Docker Desktop CLI and socket settings](https://docs.docker.com/desktop/setup/install/mac-permission-requirements/#installing-symlinks)
+2. The switcher searches Docker Desktop’s user-level CLI and socket paths, then the system-level paths. For unusual setups, you can pass `AMNEZIA_DOCKER_CLI` and `AMNEZIA_DOCKER_SOCKET` to terminal commands. Use a local Unix socket. [Docker Desktop CLI and socket settings](https://docs.docker.com/desktop/setup/install/mac-permission-requirements/#installing-symlinks)
 3. Install Apple's Command Line Tools if `swiftc` or `/usr/bin/python3` is unavailable. Terminal may prompt you to complete the installation. [Apple Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
 
    ```sh
@@ -71,11 +71,9 @@ Check the tools and engine.
 uname -m
 /usr/bin/python3 --version
 /usr/bin/swiftc --version
-/usr/local/bin/docker --host unix:///var/run/docker.sock version
-/usr/local/bin/docker --host unix:///var/run/docker.sock compose version
 ```
 
-The Docker version command should show both a client and a server. A separate host Go installation is unnecessary because the image builds Wireproxy inside Docker.
+After cloning, use `./amnezia-docker/amnezia.sh doctor` to check Docker and Compose. The image builds Wireproxy inside Docker.
 
 ## 2. Put the source files in place
 
@@ -102,7 +100,9 @@ The installers derive user paths from your macOS account and use the checkout yo
 
 The importer also accepts an Amnezia `.vpn` export that starts with `vpn://` and contains an embedded native AmneziaWG client configuration. For this export type, it fills the DNS placeholders with the addresses saved in the export. A native profile must have an interface, a peer, a private key, a peer endpoint, DNS, and an IPv4 default route in the peer's `AllowedIPs`, expressed as `0.0.0.0/0`. This route belongs to the userspace tunnel in the container.
 
-The importer writes the private copy at `~/Library/Application Support/Amnezia Switcher/profile.conf`. Keep the original export and the installed copy private. Both may contain key material. Check permissions without printing the profile.
+Keep Docker Desktop running during import. The importer validates the keys and network settings, builds the pinned image, and runs Wireproxy’s configuration check on a temporary copy. A rejected import leaves the earlier profile in place. The check validates the configuration and can resolve the peer hostname. The connection check in the next step verifies actual VPN connectivity.
+
+The importer writes the private copy at `~/Library/Application Support/Amnezia Switcher/profile.conf`. Keep the original export and the installed copy private. Both can contain key material. Check permissions without printing the profile.
 
 ```sh
 /usr/bin/stat -f '%Sp %N' \
@@ -111,17 +111,15 @@ The importer writes the private copy at `~/Library/Application Support/Amnezia S
 
 Expect `-rw-------`. The profile is mounted read-only at container startup. The Docker build context is the separate `image/` directory, which contains only the Dockerfile and its ignore file.
 
-## 4. Build and start the Docker tunnel
+## 4. Start the Docker tunnel
 
 ```sh
 cd "$HOME/Documents/mac-vpn-switcher"
-/usr/local/bin/docker --host unix:///var/run/docker.sock build \
-  --tag local/amnezia-app-proxy:1.0.18 amnezia-docker/image
 ./amnezia-docker/amnezia.sh connect
 ./amnezia-docker/amnezia.sh status
 ```
 
-The build downloads the pinned Go builder and compiles Wireproxy-AWG `v1.0.18` into a small runtime image. The connect command starts the `amnezia` service in the `amnezia-switcher` Compose project. Later connects reuse the image. Wait for `Connected`. The controller checks HTTPS through the Docker HTTP proxy before reporting success. [Pinned Wireproxy-AWG release](https://github.com/artem-russkikh/wireproxy-awg/releases/tag/v1.0.18)
+The import builds Wireproxy-AWG `v1.0.18` into a small runtime image. The connect command starts the `amnezia` service in the `amnezia-switcher` Compose project. Wait for `Connected`. The controller checks HTTPS through the Docker HTTP proxy before reporting success. [Pinned Wireproxy-AWG release](https://github.com/artem-russkikh/wireproxy-awg/releases/tag/v1.0.18)
 
 Run both proxy probes.
 
@@ -161,7 +159,7 @@ The guard listens on `127.0.0.1:8877`. It keeps Cursor and Claude's proxy addres
 
    The installer parses strict JSON, rewrites the file, and sets three proxy-related keys. If the check reports comments, trailing commas, or a syntax error, convert the live file to strict JSON after backing it up. Continue once the check succeeds.
 
-2. Install the user LaunchAgent and select the Docker backend. The final `on` command removes any saved bypass state.
+2. Install the user LaunchAgent and select the Docker backend. The installer verifies that the guard process owns the listening socket before updating Cursor’s proxy settings. The final `on` command removes any saved bypass state.
 
    ```sh
    ./vpn-app-guard.sh install
@@ -208,6 +206,7 @@ The installer compiles the Swift/AppKit app, signs it locally, and installs it u
 | **Off** | Stops Docker Amnezia and disconnects native AmneziaWG |
 | **Docker** | Disconnects native AmneziaWG before starting Docker Amnezia |
 | **Native** | Stops Docker and opens AmneziaVPN so you can choose a profile and connect |
+| **App guard** | Shows the selected proxy backend for Cursor and Claude, including Bypass and guard availability |
 | **Refresh Status** | Runs the connection check immediately |
 | App icons | Open an app and start Docker Amnezia if its route needs Docker. If Native is connected, the switcher asks before switching |
 | **Apps via Amnezia…** | Manage app routing and configure Telegram’s SOCKS5 proxy |
@@ -249,7 +248,7 @@ Install the optional helper with an administrator account. You can pass an initi
 ./amnezia-docker/install-vpn-timezone.sh install Europe/Stockholm
 ```
 
-From the shield menu, open **VPN Time Zone…**. Set the time zone for your exit, use **Choose Apps…** to select one or more installed apps, and save. The setting applies system-wide while any selected app runs. The helper saves the previous time zone and automatic detection setting and restores them when the last selected app quits or you turn switching off. Quit an app with **⌘Q** if closing its window leaves it running.
+From the shield menu, open **VPN Time Zone…**. Set the time zone for your exit, use **Choose Apps…** to select one or more installed apps, and save. The shield menu summarizes the selection, adds a clock badge to selected shortcuts, and lists every selected app in the settings dialog. Time-zone switching follows app selection in Docker, Native, and Off modes. It applies system-wide while any selected app runs. The helper saves the previous time zone and automatic detection setting and restores them when the last selected app quits or you turn switching off. Quit an app with **⌘Q** if closing its window leaves it running.
 
 The helper detects apps launched from the Dock or Finder. Switcher shortcuts wait for the time-zone change before opening a selected app. Update the chosen zone in the menu if you change VPN exits.
 
@@ -413,27 +412,16 @@ If you change ports, keep the Compose host bindings, container listeners, contro
 
 ### Use Compose directly for maintenance
 
-The controller sets the private profile path and numeric IDs before invoking Compose. Define this helper from the project root when you need Compose inspection, an explicit build, or a config check.
+Use the controller to run Compose with the same local Docker socket and private profile path as the switcher.
 
 ```sh
 cd "$HOME/Documents/mac-vpn-switcher"
-vpn_root="$PWD"
-
-amnezia_compose() {
-  AMNEZIA_PROFILE="$HOME/Library/Application Support/Amnezia Switcher/profile.conf" \
-  AMNEZIA_UID="$(id -u)" \
-  AMNEZIA_GID="$(id -g)" \
-    /usr/local/bin/docker --host unix:///var/run/docker.sock compose \
-      --project-name amnezia-switcher \
-      --file "$vpn_root/amnezia-docker/compose.yaml" "$@"
-}
-
-amnezia_compose ps
-amnezia_compose port amnezia 8888
-amnezia_compose port amnezia 1080
+./amnezia-docker/amnezia.sh compose ps
+./amnezia-docker/amnezia.sh compose port amnezia 8888
+./amnezia-docker/amnezia.sh compose port amnezia 1080
 ```
 
-Expected port bindings are `127.0.0.1:8888` and `127.0.0.1:1080`. After editing the Dockerfile, run `amnezia_compose build amnezia` and then `./amnezia-docker/amnezia.sh connect`. To check whether Wireproxy accepts the current profile, run `amnezia_compose run --rm --no-deps amnezia --configtest`. Review config errors locally before sharing diagnostics because malformed fields can appear in an error.
+Expected port bindings are `127.0.0.1:8888` and `127.0.0.1:1080`. After editing the Dockerfile, run `./amnezia-docker/amnezia.sh compose build amnezia` and then `./amnezia-docker/amnezia.sh connect`. Review raw Wireproxy logs locally because malformed fields can appear in an error.
 
 ### Update the menu or guard
 
@@ -446,13 +434,15 @@ Quit the switcher, stop the Docker service, and move the checkout. From its new 
 
 ## Troubleshooting
 
+Start with `./amnezia-docker/amnezia.sh doctor`. Its report covers the Docker CLI, local socket, Compose, profile validation, tunnel and guard status, and local ports. The report leaves out profile values and raw logs.
+
 | Symptom | Check and recovery |
 | --- | --- |
 | **Profile needed** | Import the saved client export. Check that the default private file exists with `stat`. If a different Terminal session overrides `AMNEZIA_PROFILE`, the menu app normally uses the default path. |
-| **Could not read an AmneziaWG profile** | Re-export in native AmneziaWG format. Check that the file is a client profile with DNS, an endpoint and `0.0.0.0/0` among the allowed IPs. A short subscription URL needs to be exported as a client configuration first. |
-| **Docker unavailable**, CLI not found, or socket error | Start Docker Desktop and repeat the version and Compose checks in step 1. Check the exact CLI and socket paths used by the controller. |
+| **Could not validate the AmneziaWG profile** | Re-export in native AmneziaWG format. Check for client keys, DNS, an endpoint and `0.0.0.0/0` among the allowed IPs. Export a client configuration if you started from a subscription URL. |
+| **Docker unavailable**, CLI not found, or socket error | Start Docker Desktop and run `./amnezia-docker/amnezia.sh doctor`. |
 | Port binding error during connect | Inspect the owner of the affected port with `lsof -nP -iTCP:1080 -iTCP:8888 -iTCP:8877 -sTCP:LISTEN`. Resolve the conflict or update all references to that port together. |
-| **Tunnel unavailable** | The service may be running while the tunnel check fails. Select **Off**, then **Docker**. Inspect `amnezia_compose ps` and `amnezia_compose logs --tail 40 amnezia` with the helper above. Verify that the peer hostname resolves and the peer's UDP endpoint is reachable with the active work VPN. If the same Amnezia peer profile is active elsewhere, disconnect that client or switch to a separate client profile. |
+| **Tunnel unavailable** | The service may be running while the tunnel check fails. Select **Off**, then **Docker**. Inspect the service with `./amnezia-docker/amnezia.sh compose ps` and use the Compose `logs` command for local diagnostics. Verify that the peer hostname resolves and its UDP endpoint is reachable. If the same profile is active elsewhere, disconnect that client or use a separate profile. |
 | Docker port works, `8877` refuses connections | Run `./vpn-app-guard.sh status` and `launchctl print "gui/$(id -u)/local.vpn-app-guard"`. Check the guard log and the LaunchAgent's paths. Use the active desktop user's Terminal and reinstall if needed. |
 | `8877` returns `503` for public HTTPS | In Docker mode with the guard on, this is the expected result when the local Docker HTTP listener is down. Start Amnezia and test `8888` first. |
 | Cursor reports a proxy error or reconnects repeatedly | Confirm `8877` returns CONNECT `200`, quit and reopen Cursor, and check its network diagnostics. Confirm the three proxy keys were written to the intended Cursor settings file. |
@@ -484,10 +474,11 @@ The native backend expects the macOS AmneziaWG interface marker. Chrome's dedica
 ### Remove the setup
 
 1. In Telegram, disable or remove the local SOCKS proxy. Quit the dedicated Chrome session. Quit Claude and reopen it normally if you want to clear its launch flags.
-2. Quit the switcher. Stop and remove the Docker service with `amnezia_compose down` using the maintenance helper above. This removes this Compose project's container and network. The built image and private profile remain available for reuse.
-3. Quit Cursor, then run `./vpn-app-guard.sh uninstall`. The command unloads the LaunchAgent, clears the guard's state markers, and removes its proxy settings from Cursor when Cursor is still configured for `127.0.0.1:8877`. If you had a prior proxy configuration, restore its original keys from the dated backup. Copy the whole backup over the current settings only if you want to discard settings changes made since that backup.
-4. Unload the login launcher and native watcher with `launchctl bootout "gui/$(id -u)/local.amnezia-switcher.login"` and `launchctl bootout "gui/$(id -u)/local.amnezia-switcher.native-watch"`. Move their `.plist` files from `~/Library/LaunchAgents` and `~/Applications/Amnezia Switcher.app` to Trash in Finder.
-5. To remove retained local data, review `~/Library/Application Support/Amnezia Switcher` first. It contains the private profile and the dedicated Chrome profile. The guard's installed files and log are under `~/Library/Application Support/vpn-app-guard` and `~/Library/Logs/vpn-app-guard.log`. Keep anything needed for backup or diagnostics before removing those files.
+2. If you installed the time-zone helper, run `./amnezia-docker/install-vpn-timezone.sh uninstall` to restore the saved macOS settings and remove the administrator service.
+3. Quit the switcher. Stop and remove the Docker service with `./amnezia-docker/amnezia.sh compose down`. This removes this Compose project's container and network. The built image and private profile remain available for reuse.
+4. Quit Cursor, then run `./vpn-app-guard.sh uninstall`. The command unloads the LaunchAgent, clears the guard's state markers, and restores the recorded Cursor proxy settings when Cursor is still configured for `127.0.0.1:8877`.
+5. Unload the login launcher and native watcher with `launchctl bootout "gui/$(id -u)/local.amnezia-switcher.login"` and `launchctl bootout "gui/$(id -u)/local.amnezia-switcher.native-watch"`. Move their `.plist` files from `~/Library/LaunchAgents` and `~/Applications/Amnezia Switcher.app` to Trash in Finder.
+6. To remove retained local data, review `~/Library/Application Support/Amnezia Switcher` first. It contains the private profile and the dedicated Chrome profile. The guard's installed files and log are under `~/Library/Application Support/vpn-app-guard` and `~/Library/Logs/vpn-app-guard.log`. Keep anything needed for backup or diagnostics before removing those files.
 
 ## What was verified on the original Mac
 

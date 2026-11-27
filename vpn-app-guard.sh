@@ -63,6 +63,20 @@ restart_proxy() {
   fi
 }
 
+wait_for_proxy() {
+  local service="gui/${UID}/local.vpn-app-guard" attempt pid
+  for attempt in {1..20}; do
+    pid=$(/bin/launchctl print "$service" 2>/dev/null | /usr/bin/awk '$1 == "pid" && $2 == "=" { print $3; exit }') || pid=""
+    if [[ "$pid" =~ ^[0-9]+$ ]] &&
+       /usr/sbin/lsof -nP -a -p "$pid" -iTCP@127.0.0.1:8877 -sTCP:LISTEN >/dev/null 2>&1; then
+      return 0
+    fi
+    /bin/sleep 0.25
+  done
+  echo "The guard did not start listening on 127.0.0.1:8877. Check the guard log and port ownership." >&2
+  return 1
+}
+
 set_guard_mode() {
   local mode="$1"
   if [[ "$mode" == "off" ]]; then
@@ -113,7 +127,6 @@ install_guard() {
     return 1
   fi
   mkdir -p "$STATE_DIR" "${HOME}/Library/Logs" "${HOME}/Library/LaunchAgents" || return 1
-  app_routes install-cursor || return 1
   /usr/bin/install -m 644 "$src_dir/app_routes.py" "$src_dir/vpn_timezone.py" "$STATE_DIR/" || return 1
   local file
   for file in vpn-app-proxy.py vpn-app-guard.sh open-claude.sh open-grok-bot.sh; do
@@ -152,7 +165,8 @@ PY
   ) || return 1
   printf '%s\n' "$src_dir" > "$STATE_DIR/source-dir" || return 1
   restart_proxy || return 1
-  sleep 1
+  wait_for_proxy || return 1
+  app_routes install-cursor || return 1
   status
 }
 

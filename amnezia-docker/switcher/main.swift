@@ -75,14 +75,18 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let statusLine = NSMenuItem(title: "Checking…", action: nil, keyEquivalent: "")
+    private let guardLine = NSMenuItem(title: "App guard: Checking…", action: nil, keyEquivalent: "")
     private let shortcutItem = NSMenuItem()
     private let timeZoneItem = NSMenuItem(title: "VPN Time Zone…", action: #selector(showTimeZoneSettings),
                                            keyEquivalent: "")
+    private let timeZoneAppsLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let modeControl = NSSegmentedControl(labels: ["Off", "Docker", "Native"],
                                                  trackingMode: .selectOne, target: nil, action: nil)
     private var controls: [NSMenuItem] = []
+    private var availableApps: [AppRoute] = []
     private var shortcuts: [AppLaunch] = []
     private var shortcutButtons: [NSButton] = []
+    private var timeZoneAppPaths: Set<String> = []
     private var busy = false
     private var checkingStatus = false
     private var actionRevision = 0
@@ -106,6 +110,8 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        guardLine.isEnabled = false
+        menu.addItem(guardLine)
         menu.addItem(makeModeItem())
         menu.addItem(.separator())
         menu.addItem(shortcutItem)
@@ -116,6 +122,8 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(apps)
         timeZoneItem.target = self
         menu.addItem(timeZoneItem)
+        timeZoneAppsLine.isEnabled = false
+        menu.addItem(timeZoneAppsLine)
         controls.append(timeZoneItem)
         menuNeedsUpdate(menu)
         add("Refresh Status", command: "status", to: menu)
@@ -130,7 +138,7 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.updateShortcuts(apps)
             }
         }
-        showStatus(docker: "Checking…", native: "Checking…")
+        showStatus(docker: "Checking…", native: "Checking…", guardStatus: "Checking…")
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             self?.refresh()
@@ -138,9 +146,35 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        timeZoneItem.isHidden = !FileManager.default.fileExists(
+        let files = FileManager.default
+        let helperInstalled = files.fileExists(
             atPath: "/Library/LaunchDaemons/local.amnezia-switcher.claude-timezone.plist"
         )
+        timeZoneItem.isHidden = !helperInstalled
+        timeZoneAppsLine.isHidden = !helperInstalled
+        guard helperInstalled else {
+            updateTimeZoneBadges([])
+            return
+        }
+
+        let config = files.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Amnezia Switcher/vpn-timezone.json")
+        guard let settings = try? config.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              settings.isRegularFile == true, let fileSize = settings.fileSize, fileSize <= 65536,
+              let data = try? Data(contentsOf: config),
+              let selection = try? JSONDecoder().decode(TimeZoneSettings.self, from: data) else {
+            timeZoneAppsLine.title = "No time-zone apps selected"
+            updateTimeZoneBadges([])
+            return
+        }
+        timeZoneAppsLine.title = selection.menuSummary
+        updateTimeZoneBadges(selection.enabled ? Set(selection.apps.map(\.path)) : [])
+    }
+
+    private func updateTimeZoneBadges(_ paths: Set<String>) {
+        guard timeZoneAppPaths != paths else { return }
+        timeZoneAppPaths = paths
+        updateShortcuts(availableApps)
     }
 
     @objc private func showTimeZoneSettings() {
@@ -169,6 +203,7 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateShortcuts(_ apps: [AppRoute]) {
+        availableApps = apps
         shortcuts = ([.chrome, .telegram] + apps.filter(\.enabled).map(AppLaunch.managed))
             .filter(\.isInstalled)
         shortcutItem.isHidden = shortcuts.isEmpty
@@ -181,9 +216,9 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                         height: tileHeight * CGFloat(rowCount) + 8))
         view.autoresizingMask = [.width]
         shortcutButtons = shortcuts.enumerated().map { index, shortcut in
-            let appIcon = NSWorkspace.shared.icon(forFile: shortcut.path)
-            let icon = appIcon.copy() as? NSImage ?? appIcon
-            icon.size = NSSize(width: 29, height: 29)
+            let path = URL(fileURLWithPath: shortcut.path).resolvingSymlinksInPath().path
+            let switchesTimeZone = timeZoneAppPaths.contains(path)
+            let icon = shortcutIcon(for: shortcut.path, switchesTimeZone: switchesTimeZone)
             let button = NSButton(title: shortcut.name, image: icon, target: self,
                                   action: #selector(openShortcut(_:)))
             button.imagePosition = .imageAbove
@@ -191,8 +226,9 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.showsBorderOnlyWhileMouseInside = true
             button.font = .systemFont(ofSize: 10)
             (button.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
-            button.toolTip = shortcut.help
-            button.setAccessibilityLabel(shortcut.help)
+            let hint = switchesTimeZone ? "\(shortcut.help). Uses the configured VPN time zone." : shortcut.help
+            button.toolTip = hint
+            button.setAccessibilityLabel(hint)
             button.tag = index
             button.isEnabled = !busy
             button.frame = NSRect(x: 12 + tileWidth * CGFloat(index % columns),
@@ -350,22 +386,22 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !busy, !checkingStatus else { return }
         checkingStatus = true
         let revision = actionRevision
-        run(["menu-status"]) { code, output in
+        run(["menu-status", "--include-guard"]) { code, output in
             self.checkingStatus = false
             guard !self.busy, revision == self.actionRevision else {
                 self.refresh()
                 return
             }
             let lines = output.components(separatedBy: .newlines)
-            guard code == 0, lines.count == 2 else {
-                self.showStatus(docker: "Status unavailable", native: "Status unavailable")
+            guard code == 0, lines.count == 3 else {
+                self.showStatus(docker: "Status unavailable", native: "Status unavailable", guardStatus: "Unavailable")
                 return
             }
-            self.showStatus(docker: lines[0], native: lines[1])
+            self.showStatus(docker: lines[0], native: lines[1], guardStatus: lines[2])
         }
     }
 
-    private func showStatus(docker: String, native: String) {
+    private func showStatus(docker: String, native: String, guardStatus: String) {
         let dockerRunning = docker == "Connected" || docker == "Tunnel unavailable"
         let nativeConnected = native == "Connected"
         if nativeConnected || dockerRunning {
@@ -379,6 +415,7 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let nativeStatus = awaitingNativeConnection && native == "Disconnected" ? "Connect in AmneziaVPN…" : native
         statusLine.title = "Docker: \(docker) · Native: \(nativeStatus)"
+        guardLine.title = "App guard: \(guardStatus)"
 
         let color: NSColor? = nativeConnected ? .systemOrange : nil
         let activeColor = color ?? (docker == "Connected" ? .systemGreen : nil)
@@ -413,6 +450,29 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 completion(result.0, result.1)
             }
         }
+    }
+}
+
+private func shortcutIcon(for path: String, switchesTimeZone: Bool) -> NSImage {
+    let appIcon = NSWorkspace.shared.icon(forFile: path)
+    let icon = appIcon.copy() as? NSImage ?? appIcon
+    icon.size = NSSize(width: 29, height: 29)
+    guard switchesTimeZone, let clock = NSImage(systemSymbolName: "clock.fill", accessibilityDescription: nil) else {
+        return icon
+    }
+    let badge = NSImage(size: NSSize(width: 13, height: 13), flipped: false) { rect in
+        clock.draw(in: rect.insetBy(dx: 1, dy: 1))
+        NSColor.systemBlue.setFill()
+        rect.fill(using: .sourceIn)
+        return true
+    }
+    return NSImage(size: icon.size, flipped: false) { rect in
+        icon.draw(in: rect)
+        let corner = NSRect(x: rect.maxX - 13, y: rect.maxY - 13, width: 13, height: 13)
+        NSColor.controlBackgroundColor.setFill()
+        NSBezierPath(ovalIn: corner).fill()
+        badge.draw(in: corner)
+        return true
     }
 }
 

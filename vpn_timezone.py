@@ -116,8 +116,12 @@ def prepare_launch(path, settings):
 
 def wait_for_zone(zone):
     for _ in range(16):
-        if os.readlink("/etc/localtime").endswith(f"/zoneinfo/{zone}"):
-            return
+        try:
+            if os.readlink("/etc/localtime").endswith(f"/zoneinfo/{zone}"):
+                return
+        except FileNotFoundError:
+            # macOS replaces this symlink during a time-zone change.
+            pass
         time.sleep(0.5)
     raise ValueError(f"The Mac did not switch to {zone}. Check the VPN time-zone helper.")
 

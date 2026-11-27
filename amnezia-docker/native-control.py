@@ -12,7 +12,6 @@ from pathlib import Path
 NATIVE_APP = Path("/Applications/AmneziaVPN.app")
 NATIVE_SOCKET = "/var/run/amneziavpn/daemon.socket"
 AWG_MARKER = Path("/var/run/amneziawg/amn0.name")
-DOCKER_SOCKET = "/var/run/docker.sock"
 NATIVE_CONNECTED = 20
 
 
@@ -53,18 +52,20 @@ def native_is_active(disconnect=False):
             return active
 
 
-def docker_is_available():
+def docker_is_available(socket_path):
+    if not socket_path:
+        return False
     with socket.socket(socket.AF_UNIX) as connection:
         connection.settimeout(2)
         try:
-            connection.connect(DOCKER_SOCKET)
+            connection.connect(socket_path)
         except (FileNotFoundError, ConnectionRefusedError):
             return False
         return True
 
 
 def main():
-    state_dir, action, *compose = sys.argv[1:]
+    state_dir, action, docker_socket, *compose = sys.argv[1:]
     if action == "native-status":
         print("Connected" if AWG_MARKER.exists() and native_is_active() else "Disconnected")
         return
@@ -89,13 +90,13 @@ def main():
         elif action in ("off", "open-native"):
             if action == "open-native" and not NATIVE_APP.is_dir():
                 raise RuntimeError(f"Native Amnezia is missing from {NATIVE_APP}.")
-            if docker_is_available():
+            if docker_is_available(docker_socket):
                 subprocess.run([*compose, "stop", "--timeout", "2", "amnezia"], check=True, timeout=20)
             if action == "off":
                 native_is_active(disconnect=True)
             else:
                 subprocess.run(["/usr/bin/open", "-a", str(NATIVE_APP)], check=True, timeout=10)
-        elif action == "watch-native" and AWG_MARKER.exists() and native_is_active() and docker_is_available():
+        elif action == "watch-native" and AWG_MARKER.exists() and native_is_active() and docker_is_available(docker_socket):
             running = subprocess.check_output([*compose, "ps", "--quiet", "--status", "running", "amnezia"], timeout=5)
             if running:
                 subprocess.run([*compose, "stop", "--timeout", "2", "amnezia"], check=True, timeout=20)
