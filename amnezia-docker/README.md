@@ -23,8 +23,6 @@ This guide covers setting up the menu-bar switcher on a fresh Mac with Docker De
 
 | App or component | Connection path |
 | --- | --- |
-| Codex | Existing macOS network and work VPN configuration |
-| WireGuard and Rutoll | Their existing macOS VPN clients and profiles |
 | Cursor and Claude Desktop | HTTP proxy at `127.0.0.1:8877` → app guard → Docker HTTP proxy at `127.0.0.1:8888` → AmneziaWG |
 | Grok Bot | Docker HTTP proxy at `127.0.0.1:8888` → AmneziaWG |
 | Chrome launched from the switcher | Dedicated Chrome profile → SOCKS5 at `127.0.0.1:1080` → AmneziaWG |
@@ -33,7 +31,7 @@ This guide covers setting up the menu-bar switcher on a fresh Mac with Docker De
 
 ```text
 macOS
-  Codex, work apps, WireGuard, Rutoll
+  Apps without an Amnezia proxy
     → existing macOS routes and DNS
 
   Cursor and Claude
@@ -44,7 +42,7 @@ macOS
     → 127.0.0.1:1080  Docker SOCKS5 ─────┘
 ```
 
-The container uses [Wireproxy-AWG](https://github.com/artem-russkikh/wireproxy-awg) and its userspace AmneziaWG network stack. It gets its own tunnel and DNS configuration inside Docker Desktop. Its published proxy ports bind to macOS loopback. The container runs as the local user's numeric UID and GID, with a read-only root filesystem, a read-only profile mount, and all Linux capabilities dropped. Docker still uses the Mac's network to reach the remote Amnezia peer, so verify that the peer is reachable with each work VPN you use. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
+The container uses [Wireproxy-AWG](https://github.com/artem-russkikh/wireproxy-awg) and its userspace AmneziaWG network stack. It gets its own tunnel and DNS configuration inside Docker Desktop. Its published proxy ports bind to macOS loopback. The container runs as the local user's numeric UID and GID, with a read-only root filesystem, a read-only profile mount, and all Linux capabilities dropped. Docker uses the Mac's network to reach the remote Amnezia peer. [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/)
 
 The guard covers traffic sent to the app proxy. Its loopback and private-network exceptions use macOS routing. Native guard mode resolves destinations using macOS DNS before binding outbound connections to the native tunnel. Use the switcher shortcuts to start managed apps with proxy flags in place. The guard can relaunch apps opened from the Dock shortly after startup. Chrome's dedicated profile uses SOCKS for HTTP and HTTPS browsing, with QUIC disabled and non-proxied WebRTC UDP restricted. Check Telegram calls, browser calls, app extensions, and other UDP-dependent features individually. [Chromium SOCKS proxy behavior](https://www.chromium.org/developers/design-documents/network-stack/socks-proxy/)
 
@@ -63,7 +61,6 @@ Use a normal Terminal window in an active macOS desktop login. The guard is a pe
    ```
 
 4. Install any desktop apps you want to route through the VPN. The switcher can run with none of them installed. It shows shortcuts for the supported apps it finds in `/Applications`. If you install Cursor later, rerun the guard installer or turn Cursor’s Amnezia setting off and back on in **Apps via Amnezia…**.
-5. Set up the work VPN profiles separately using the configuration supplied for WireGuard and Rutoll. Confirm that you can get a Codex reply with your intended work VPN connected and the native Amnezia connection off. This gives you a baseline for the coexistence check in step 8.
 
 Check the tools and engine.
 
@@ -90,7 +87,7 @@ The installers derive user paths from your macOS account and use the checkout yo
 
 1. Use an existing working AmneziaWG connection, or provision one by following Amnezia's self-hosted setup guide. On a managed server, use a client profile supplied by its administrator. [Set up a self-hosted Amnezia server](https://docs.amnezia.org/documentation/instructions/install-vpn-on-server/)
 2. In the Amnezia app, open **Share**, select the AmneziaWG connection, and export in **AmneziaWG native format**. Save the `.conf` file privately. Use a separate client profile if you plan to have the same server connected from another client at the same time. [Export a native AmneziaWG profile](https://docs.amnezia.org/documentation/alternative-clients/#apps-for-amneziawg)
-3. Disconnect the native Amnezia app on macOS before starting this setup. The Docker container will make the Amnezia connection. Leave the appropriate work VPN connected for the coexistence test.
+3. Disconnect the native Amnezia app on macOS before starting Docker Amnezia.
 4. Import the export. Replace the example path with your own file.
 
    ```sh
@@ -274,7 +271,7 @@ SOCKS5 resolves proxied web destinations through the proxy. Chrome's background 
 
 ### Safari for the macOS route
 
-Open Safari from the Dock or Spotlight. Safari uses the current macOS network settings in either switcher state, including any work VPN routes that apply to the sites you visit. You can keep it open beside the Amnezia Chrome profile.
+Open Safari from the Dock or Spotlight. Safari uses the current macOS network settings. You can keep it open beside the Amnezia Chrome profile.
 
 ### Telegram
 
@@ -340,9 +337,9 @@ This briefly interrupts apps using Amnezia. Start with the guard **on** and the 
 
 3. Select **Docker**. Wait for a green shield or confirm `Connected` with `./amnezia-docker/amnezia.sh status`. Then retry an app or probe.
 
-### C. Check coexistence with your work VPNs
+### C. Check coexistence with another VPN (optional)
 
-Run this once with WireGuard and again with Rutoll if you use both. Start from a working work connection for each test.
+If you use another VPN, check that it works on its own first. Then start Docker Amnezia and check both connections.
 
 ```sh
 /usr/sbin/scutil --nc list
@@ -350,7 +347,7 @@ Run this once with WireGuard and again with Rutoll if you use both. Start from a
 ./vpn-app-guard.sh status
 ```
 
-With the work VPN active, connect Amnezia in the switcher. Send a short Codex prompt and check that a reply streams. Load a site in the dedicated Chrome profile, check Telegram, and try an authorized Cursor or Claude request. To test the reverse order, start Amnezia first and connect the work VPN at a convenient time. Verify work resources and the Amnezia proxy again after both are up.
+Open a resource you normally reach through the other VPN, and load a site in the dedicated Chrome profile or repeat the proxy probes above. You can also start Docker Amnezia first and test both connections again after connecting the other VPN.
 
 ## Daily controls
 
@@ -364,7 +361,6 @@ With the work VPN active, connect Amnezia in the switcher. Send a short Codex pr
 | Browse using the macOS route | Open Safari or regular Chrome normally |
 | Use the Mac's route for Cursor and Claude proxy traffic | `./vpn-app-guard.sh off` |
 | Require Amnezia for Cursor and Claude proxy traffic again | `./vpn-app-guard.sh on` |
-| Choose the work connection for Codex and other macOS apps | Use the normal WireGuard or Rutoll controls |
 
 When the guard is off, public traffic it receives follows the Mac's current routes. Those routes can use Wi-Fi, Ethernet, or another VPN depending on the destination. The guard commands recycle the local listener so established streams reconnect. The dedicated Chrome profile and Telegram's configured SOCKS proxy still use the Docker port. For a normal browsing session, open regular Chrome. For normal Telegram routing, disable its proxy in Telegram.
 
@@ -450,7 +446,7 @@ Start with `./amnezia-docker/amnezia.sh doctor`. Its report covers the Docker CL
 | Chrome uses the wrong exit | Open it via the shield menu. In that window, open `chrome://version` and check the profile path for `Amnezia Switcher/Chrome` and the command line for `socks5://127.0.0.1:1080`. |
 | Telegram cannot connect | Check the SOCKS5 HTTPS probe, then check that Telegram's active proxy is SOCKS5 at `127.0.0.1:1080`. A previously saved proxy may still be selected. |
 | Shield is missing or appears out of date | Reopen **Amnezia Switcher** from Spotlight. If it is missing after login, check `launchctl print "gui/$(id -u)/local.amnezia-switcher.login"` and rerun the switcher installer if the job is missing. |
-| Codex stalls when Amnezia starts | Confirm the native macOS Amnezia connection is off and the work VPN is still connected. Compare `scutil --nc list` and `scutil --dns` before and after. If needed, turn the Docker tunnel off to recover and retest with one work VPN at a time. Codex requires an HTTPS/WebSocket path to `chatgpt.com`. [OpenAI network requirements](https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps#websocket-requirements-for-chatgpt-and-codex) |
+| Another VPN stops working when Amnezia starts | Compare `scutil --nc list` and `scutil --dns` before and after. Verify that Amnezia’s native mode is off when testing Docker mode alongside another VPN. |
 
 ## Rollback and removal
 
@@ -485,7 +481,6 @@ The native backend expects the macOS AmneziaWG interface marker. Chrome's dedica
 The setup was built on an Apple Silicon Mac running macOS 26.5.1, with Python 3.9.6, Swift 6.1.2, Docker Engine 20.10.14, and Compose v2.5.1. Those versions describe the original validation environment. For a fresh Docker installation, follow step 1's current-version guidance.
 
 - The Docker HTTP proxy, Docker SOCKS5 proxy, and macOS app guard had matching Amnezia exits. The Mac's own exit address differed.
-- WireGuard stayed connected while the Docker tunnel ran. Rutoll was disconnected during validation. Use the coexistence checks above to validate Rutoll separately.
 - Both Docker proxy ports closed on disconnect, and the app guard returned `503`. In a separate test with a synthetic profile and an unreachable peer, both proxy listeners stayed open and their HTTPS requests failed.
 - Cursor established connections to the guard and its API endpoint answered through it. Telegram established a connection to the SOCKS5 listener. Chrome launched with the dedicated profile and proxy flags. Claude launched with the app proxy flags. A signed-in Claude request and the UDP-dependent app features still need their own checks.
 - The updated menu bar application launched and the live controller reported `Connected`. The menu bar inspection timed out during the original check. Open the shield and run step 8 to verify the visual control on your Mac.

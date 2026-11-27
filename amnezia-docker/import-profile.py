@@ -15,7 +15,7 @@ from pathlib import Path
 
 def validate_key(value):
     if len(base64.b64decode(value, validate=True)) != 32:
-        raise ValueError("Invalid WireGuard key")
+        raise ValueError("Invalid AmneziaWG profile key")
 
 
 def validate_profile(profile):

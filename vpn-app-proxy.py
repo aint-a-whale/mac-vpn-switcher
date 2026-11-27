@@ -76,7 +76,7 @@ def docker_backend():
 
 def tunnel_interface():
     # AmneziaWG records the kernel interface it created alongside its control socket.
-    # The routing table can also contain utun interfaces belonging to WireGuard.
+    # Other VPNs can create utun interfaces too.
     name_file = AWG_RUNTIME_DIR / "amn0.name"
     try:
         name_info = name_file.lstat()
