@@ -126,10 +126,12 @@ install_guard() {
     echo "Run '$0 install' from the mac-vpn-switcher checkout." >&2
     return 1
   fi
-  mkdir -p "$STATE_DIR" "${HOME}/Library/Logs" "${HOME}/Library/LaunchAgents" || return 1
+  mkdir -p "$STATE_DIR/launchers" "${HOME}/Library/Logs" "${HOME}/Library/LaunchAgents" || return 1
+  /usr/bin/install -m 755 "$src_dir/launchers/open-claude.sh" "$src_dir/launchers/open-grok-bot.sh" \
+    "$STATE_DIR/launchers/" || return 1
   /usr/bin/install -m 644 "$src_dir/app_routes.py" "$src_dir/vpn_timezone.py" "$STATE_DIR/" || return 1
   local file
-  for file in vpn-app-proxy.py vpn-app-guard.sh open-claude.sh open-grok-bot.sh; do
+  for file in vpn-app-proxy.py vpn-app-guard.sh; do
     [[ "${src_dir}/${file}" == "${STATE_DIR}/${file}" ]] && continue
     /usr/bin/install -m 755 "${src_dir}/${file}" "${STATE_DIR}/${file}" || return 1
   done

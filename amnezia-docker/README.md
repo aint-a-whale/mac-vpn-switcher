@@ -231,10 +231,10 @@ Open Cursor normally after installing the guard. Its user settings now use `http
 
 ### Claude Desktop
 
-Quit Claude with **⌘Q** if an instance is already running, then use the launcher.
+Quit Claude with **⌘Q** if an instance is already running, then run the launcher from the project root.
 
 ```sh
-"$HOME/Documents/mac-vpn-switcher/open-claude.sh"
+./launchers/open-claude.sh
 ```
 
 The launcher sets the proxy environment and Electron proxy flags. The guard uses the same launcher when it relaunches Claude from the Dock or Spotlight while the requirement is active. Quit Claude with **⌘Q** before relaunching to apply a startup change. Check `./vpn-app-guard.sh status` and then try a signed-in request within Claude. An unauthenticated curl request to `claude.ai` may receive a Cloudflare challenge after the proxy CONNECT succeeds. Use the desktop app to judge signed-in behavior.
@@ -257,10 +257,10 @@ To remove the helper and restore the saved settings, run `./amnezia-docker/insta
 
 Install Grok Bot at `/Applications/Grok Bot.app` and open it from the Dock or Spotlight. The app guard relaunches it with its app-level and Electron proxy settings pointed at Docker Amnezia on `127.0.0.1:8888`. This route requires the Docker tunnel even when the app guard is paused for Cursor and Claude or set to the native backend.
 
-To open it with the proxy settings immediately, quit an existing instance with **⌘Q** and use the launcher.
+To open it with the proxy settings immediately, quit an existing instance with **⌘Q** and run the launcher from the project root.
 
 ```sh
-"$HOME/Documents/mac-vpn-switcher/open-grok-bot.sh"
+./launchers/open-grok-bot.sh
 ```
 
 Run `./vpn-app-guard.sh status` and look for `grok bot: running via http://127.0.0.1:8888`. Then try a signed-in Grok request. If the Docker tunnel is off, turn it on in the switcher and retry.
@@ -404,7 +404,7 @@ Repeat the HTTPS proxy probes. To return to the previous profile, reimport its e
 | Menu items, shield, and status polling | [switcher/main.swift](switcher/main.swift) |
 | macOS proxy logic for Cursor and Claude | [vpn-app-proxy.py](../vpn-app-proxy.py) |
 | Proxy installation and bypass commands | [vpn-app-guard.sh](../vpn-app-guard.sh) |
-| Claude process startup options | [open-claude.sh](../open-claude.sh) |
+| App-specific startup options | [launchers/](../launchers/) |
 
 If you change ports, keep the Compose host bindings, container listeners, controller URLs, guard upstream, and affected app settings in sync. Retain the loopback bind addresses. The local proxies use unauthenticated app connections.
 
@@ -444,7 +444,7 @@ Start with `./amnezia-docker/amnezia.sh doctor`. Its report covers the Docker CL
 | Docker port works, `8877` refuses connections | Run `./vpn-app-guard.sh status` and `launchctl print "gui/$(id -u)/local.vpn-app-guard"`. Check the guard log and the LaunchAgent's paths. Use the active desktop user's Terminal and reinstall if needed. |
 | `8877` returns `503` for public HTTPS | In Docker mode with the guard on, this is the expected result when the local Docker HTTP listener is down. Start Amnezia and test `8888` first. |
 | Cursor reports a proxy error or reconnects repeatedly | Confirm `8877` returns CONNECT `200`, quit and reopen Cursor, and check its network diagnostics. Confirm the three proxy keys were written to the intended Cursor settings file. |
-| Claude runs without the proxy | Quit Claude with **⌘Q**, launch through `./open-claude.sh`, and check guard status. Test a signed-in session inside the app. |
+| Claude runs without the proxy | Quit Claude with **⌘Q**, launch through `./launchers/open-claude.sh`, and check guard status. Test a signed-in session inside the app. |
 | Chrome uses the wrong exit | Open it via the shield menu. In that window, open `chrome://version` and check the profile path for `Amnezia Switcher/Chrome` and the command line for `socks5://127.0.0.1:1080`. |
 | Telegram cannot connect | Check the SOCKS5 HTTPS probe, then check that Telegram's active proxy is SOCKS5 at `127.0.0.1:1080`. A previously saved proxy may still be selected. |
 | Shield is missing or appears out of date | Reopen **Amnezia Switcher** from Spotlight. If it is missing after login, check `launchctl print "gui/$(id -u)/local.amnezia-switcher.login"` and rerun the switcher installer if the job is missing. |

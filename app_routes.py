@@ -16,6 +16,7 @@ from vpn_timezone import launch as launch_with_timezone
 
 STATE_DIR = Path.home() / "Library/Application Support/vpn-app-guard"
 STATE_FILE = STATE_DIR / "apps.json"
+LAUNCHER_DIR = Path(__file__).with_name("launchers")
 CURSOR_SETTINGS = Path.home() / "Library/Application Support/Cursor/User/settings.json"
 GUARD_PROXY = "http://127.0.0.1:8877"
 DOCKER_PROXY = "http://127.0.0.1:8888"
@@ -189,7 +190,7 @@ def open_app(app):
         if any(f"--proxy-server={proxy}" not in flags for _, flags in main_processes(process_snapshot(), main_bin)):
             raise ValueError(f"Quit {app['name']} with ⌘Q, then open it here again to apply its proxy.")
         launchers = {"claude": "open-claude.sh", "grok": "open-grok-bot.sh"}
-        command = (["/bin/bash", str(Path(__file__).with_name(launchers[kind]))]
+        command = (["/bin/bash", str(LAUNCHER_DIR / launchers[kind])]
                    if kind in launchers else electron_launch(path))
     if kind == "claude":
         # Its launcher also sets the process environment.

@@ -3,7 +3,7 @@
 # (Even if you open Claude normally from Dock or Spotlight, the background
 # guard automatically restarts it through this launcher.)
 
-DIR="$(cd "$(dirname "$0")" && pwd)"
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CLAUDE=/Applications/Claude.app
 trap '/usr/bin/python3 -B "$DIR/vpn_timezone.py" clear-launch "$CLAUDE"' EXIT
 timezone=$(/usr/bin/python3 -B "$DIR/vpn_timezone.py" prepare "$CLAUDE") || exit 1

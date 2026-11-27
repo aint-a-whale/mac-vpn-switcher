@@ -25,13 +25,12 @@ from pathlib import Path
 from plistlib import InvalidFileException
 
 from app_routes import DOCKER_PROXY as DOCKER_PROXY_URL
-from app_routes import bundle_info, load_state, main_processes, process_snapshot
+from app_routes import LAUNCHER_DIR, bundle_info, load_state, main_processes, process_snapshot
 
 LISTEN = ("127.0.0.1", 8877)
 PROXY_URL = f"http://{LISTEN[0]}:{LISTEN[1]}"
 
 AWG_RUNTIME_DIR = Path("/var/run/amneziawg")
-LAUNCHER_DIR = Path(__file__).parent
 
 STATE_DIR = os.path.expanduser("~/Library/Application Support/vpn-app-guard")
 DISABLED = os.path.join(STATE_DIR, "DISABLED")
