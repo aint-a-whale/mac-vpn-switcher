@@ -344,7 +344,7 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func perform(_ command: String) {
-        beginAction("Working…")
+        beginAction(command == Mode.native.command ? "Starting Native Amnezia…" : "Working…")
         run([command]) { code, output in
             if command == Mode.native.command {
                 self.awaitingNativeConnection = code == 0

@@ -187,7 +187,7 @@ import_profile() (
     echo "Could not build the Amnezia validator. Retry with Docker Desktop running." >&2
     return 1
   fi
-  if ! result=$(AMNEZIA_PROFILE="$candidate" "${COMPOSE[@]}" run --rm --no-deps -T amnezia --configtest 2>&1) ||
+  if ! result=$(AMNEZIA_PROFILE="$candidate" tunnel_control validate-docker-profile 2>&1) ||
      ! /usr/bin/grep -Fxq 'Config OK' <<< "$result"; then
     echo "Wireproxy could not validate this profile. Check the export and whether its server hostname resolves, then retry." >&2
     return 1

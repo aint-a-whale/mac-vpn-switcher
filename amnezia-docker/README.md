@@ -202,7 +202,7 @@ The installer compiles the Swift/AppKit app, signs it locally, and installs it u
 | Outline shield | The tunnel is disconnected, the check is pending, or a dependency is unavailable. Open the menu for the exact status. |
 | **Off** | Stops Docker Amnezia and disconnects native AmneziaWG |
 | **Docker** | Disconnects native AmneziaWG before starting Docker Amnezia |
-| **Native** | Stops Docker and opens AmneziaVPN so you can choose a profile and connect |
+| **Native** | Stops Docker and opens AmneziaVPN. With **Auto connect** enabled there, it connects the selected profile automatically. |
 | **App guard** | Shows the selected proxy backend for Cursor and Claude, including Bypass and guard availability |
 | **Refresh Status** | Runs the connection check immediately |
 | App icons | Open an app and start Docker Amnezia if its route needs Docker. If Native is connected, the switcher asks before switching |
@@ -211,7 +211,9 @@ The installer compiles the Swift/AppKit app, signs it locally, and installs it u
 
 If the shield is hidden, exit full screen or show the macOS menu bar, make room among the menu items near the clock, and reopen **Amnezia Switcher** from Spotlight.
 
-A user LaunchAgent stops this Docker service when you connect AmneziaWG directly in the native app. It checks when the native interface marker changes and about every five seconds, so a direct connection can briefly overlap with Docker. Select **Native** to stop Docker before connecting. The status line prompts you to connect in AmneziaVPN, and the shield turns orange once the native tunnel is active. Cursor and Claude use whichever backend you selected in the app guard. Grok Bot, the dedicated Chrome profile, and Telegram with the local SOCKS proxy require Docker.
+A user LaunchAgent stops this Docker service when you connect AmneziaWG directly in the native app. It checks when the native interface marker changes and about every five seconds, so a direct connection can briefly overlap with Docker. For one-click Native mode, enable **Auto connect** in AmneziaVPN's connection settings and select an AmneziaWG profile. The switcher restarts the native app if needed and waits for its tunnel. That same setting also connects the profile when you launch AmneziaVPN yourself. With Auto connect off, use the native app's Connect button after choosing **Native**. The shield turns orange once the native tunnel is active. Cursor and Claude use whichever backend you selected in the app guard. Grok Bot, the dedicated Chrome profile, and Telegram with the local SOCKS proxy require Docker.
+
+Docker mode resolves peer hostnames with macOS DNS during startup and passes the answers to the container. The switcher resolves them again on each connection without editing the saved profile.
 
 The switcher refreshes both statuses about every eight seconds. The app guard and switcher start at macOS login. Docker Desktop must be running to use the tunnel controls. Select **Docker** or open a shortcut that requires Docker to start the tunnel if it is off.
 
@@ -354,7 +356,7 @@ Open a resource you normally reach through the other VPN, and load a site in the
 | Goal | Control |
 | --- | --- |
 | Start Docker Amnezia | Shield menu → **Docker** |
-| Open AmneziaVPN to connect natively | Shield menu → **Native** |
+| Switch to native AmneziaWG | Shield menu → **Native** |
 | Disconnect both Amnezia modes | Shield menu → **Off** |
 | Restart the Docker tunnel after sleep or a network change | Shield menu → **Off**, then **Docker** |
 | Browse through Amnezia | Shield menu → **Chrome** icon |
