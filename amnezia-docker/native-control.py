@@ -140,7 +140,7 @@ def open_native(auto_connect):
     if auto_connect:
         # AmneziaVPN applies its Auto connect preference on a fresh app launch.
         quit_native_app()
-    subprocess.run(["/usr/bin/open", "-a", str(NATIVE_APP)], check=True, timeout=10)
+    subprocess.run(["/usr/bin/open", "-g", "-j", "-a", str(NATIVE_APP)], check=True, timeout=10)
     if not auto_connect:
         return
     deadline = time.monotonic() + 25

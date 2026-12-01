@@ -8,6 +8,8 @@ A macOS menu-bar app for switching between native and Docker-based Amnezia VPN a
 
 To get started, see the [installation and usage guide](amnezia-docker/README.md). The Docker tunnel requires Docker Desktop and an AmneziaWG client profile. The desktop app integrations are optional.
 
+[Network Country for Chrome](chrome-network-country) shows the public exit country of each Chrome profile. It also works without the switcher.
+
 ## Screenshots
 
 **Menu-bar switcher**

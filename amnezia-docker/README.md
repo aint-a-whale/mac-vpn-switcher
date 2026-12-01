@@ -25,7 +25,7 @@ This guide covers setting up the menu-bar switcher on a fresh Mac with Docker De
 | --- | --- |
 | Cursor and Claude Desktop | HTTP proxy at `127.0.0.1:8877` → app guard → Docker HTTP proxy at `127.0.0.1:8888` → AmneziaWG |
 | Grok Bot | Docker HTTP proxy at `127.0.0.1:8888` → AmneziaWG |
-| Chrome launched from the switcher | Dedicated Chrome profile → SOCKS5 at `127.0.0.1:1080` → AmneziaWG |
+| Chrome launched with **Docker Amnezia** | Dedicated Chrome profile → SOCKS5 at `127.0.0.1:1080` → AmneziaWG |
 | Telegram with its proxy enabled | SOCKS5 at `127.0.0.1:1080` → AmneziaWG |
 | Safari, regular Chrome, and other unconfigured apps | Their existing macOS network settings |
 
@@ -202,7 +202,7 @@ The installer compiles the Swift/AppKit app, signs it locally, and installs it u
 | Outline shield | The tunnel is disconnected, the check is pending, or a dependency is unavailable. Open the menu for the exact status. |
 | **Off** | Stops Docker Amnezia and disconnects native AmneziaWG |
 | **Docker** | Disconnects native AmneziaWG before starting Docker Amnezia |
-| **Native** | Stops Docker and opens AmneziaVPN. With **Auto connect** enabled there, it connects the selected profile automatically. |
+| **Native** | Stops Docker and opens AmneziaVPN in the background. With **Auto connect** enabled there, it connects the selected profile automatically. |
 | **App guard** | Shows the selected proxy backend for Cursor and Claude, including Bypass and guard availability |
 | **Refresh Status** | Runs the connection check immediately |
 | App icons | Open an app and start Docker Amnezia if its route needs Docker. If Native is connected, the switcher asks before switching |
@@ -223,7 +223,7 @@ Open **Apps via Amnezia…** from the shield menu. Use the switches for Claude, 
 
 Opening an app that uses Docker from the switcher starts Docker Amnezia if needed and waits for the tunnel check. If Native Amnezia is connected, the switcher asks before disconnecting it. For Chrome and Telegram, **Keep Native** opens the app using the Mac’s current routing. Chrome opens its regular profile. Telegram keeps its saved settings, so turn off the Docker SOCKS5 proxy inside Telegram if it is enabled. Native Amnezia’s split-tunnel rules on macOS apply by destination IP. [Amnezia split tunneling](https://docs.amnezia.org/documentation/instructions/vpn-split-tunneling/)
 
-Use **Add App…** to select an Electron app, then use **Open** on its row to launch it with the Docker HTTP proxy. If it is already running, quit it first. Switch the row off or use **Remove**, then quit and open the app normally to clear those launch settings. The proxy covers requests that use Electron’s proxy or honor the proxy environment, including standard HTTP and HTTPS traffic. [Electron proxy options](https://www.electronjs.org/docs/latest/api/command-line-switches#--proxy-serveraddressport)
+Use **Add App…** to select an Electron app. Set its launch route to **Default** for its regular network settings or **Docker Amnezia** for the Docker HTTP proxy. The switcher remembers the choice, and the app icon or **Open** button uses it immediately. If the app is already running on the other route, quit it with **⌘Q** first. Switch the row off or use **Remove** to hide its shortcut. The proxy covers requests that use Electron’s proxy or honor the proxy environment, including standard HTTP and HTTPS traffic. [Electron proxy options](https://www.electronjs.org/docs/latest/api/command-line-switches#--proxy-serveraddressport)
 
 ### Cursor
 
@@ -247,7 +247,7 @@ Install the optional helper with an administrator account. You can pass an initi
 ./amnezia-docker/install-vpn-timezone.sh install Europe/Stockholm
 ```
 
-From the shield menu, open **VPN Time Zone…**. Set the time zone for your exit, use **Choose Apps…** to select one or more installed apps, and save. The shield menu summarizes the selection, adds a clock badge to selected shortcuts, and lists every selected app in the settings dialog. Time-zone switching follows app selection in Docker, Native, and Off modes. It applies system-wide while any selected app runs. The helper saves the previous time zone and automatic detection setting and restores them when the last selected app quits or you turn switching off. Quit an app with **⌘Q** if closing its window leaves it running.
+From the shield menu, open **VPN Time Zone…**. Set the time zone for your exit, use **Choose Apps…** to select one or more installed apps, and save. The shield menu shows a clock badge on selected shortcuts. The settings dialog lists all selected apps. Time-zone switching follows app selection in Docker, Native, and Off modes. It applies system-wide while any selected app runs. The helper saves the previous time zone and automatic detection setting and restores them when the last selected app quits or you turn switching off. Quit an app with **⌘Q** if closing its window leaves it running.
 
 The helper detects apps launched from the Dock or Finder. Switcher shortcuts wait for the time-zone change before opening a selected app. Update the chosen zone in the menu if you change VPN exits.
 
@@ -267,7 +267,7 @@ Run `./vpn-app-guard.sh status` and look for `grok bot: running via http://127.0
 
 ### Chrome for Amnezia browsing
 
-Click the **Chrome** icon in the shield menu. This starts Chrome with its own user data directory at `~/Library/Application Support/Amnezia Switcher/Chrome`. Its first-run prompts, cookies, sign-ins, extensions, and bookmarks belong to that profile. Use its window for the sites you want to browse through Amnezia. Open regular Chrome normally for your usual Chrome profile. Removing the dedicated profile directory would remove the data stored in that profile.
+Choose **Default** or **Docker Amnezia** on the Google Chrome row in **Apps via Amnezia…**. Click the **Chrome** icon in the shield menu to open your saved route. **Option-click** it to open the other route once. Both profiles can run side by side. **Default** opens your regular profile using the Mac’s current network settings. **Docker Amnezia** opens a separate profile at `~/Library/Application Support/Amnezia Switcher/Chrome` and starts the tunnel if needed. That profile has its own cookies, sign-ins, extensions, and bookmarks.
 
 SOCKS5 resolves proxied web destinations through the proxy. Chrome's background activity can still issue DNS queries through macOS. If a Chrome session still shows the warning about the old `--host-resolver-rules` flag, quit the Amnezia Chrome instance with **⌘Q** and reopen it from the shield. [Chromium SOCKS proxy behavior](https://www.chromium.org/developers/design-documents/network-stack/socks-proxy/)
 
@@ -359,8 +359,9 @@ Open a resource you normally reach through the other VPN, and load a site in the
 | Switch to native AmneziaWG | Shield menu → **Native** |
 | Disconnect both Amnezia modes | Shield menu → **Off** |
 | Restart the Docker tunnel after sleep or a network change | Shield menu → **Off**, then **Docker** |
-| Browse through Amnezia | Shield menu → **Chrome** icon |
-| Browse using the macOS route | Open Safari or regular Chrome normally |
+| Change Chrome’s launch route | Shield menu → **Apps via Amnezia…** → **Google Chrome** → **Default** or **Docker Amnezia** |
+| Open Chrome on its saved route | Shield menu → **Chrome** icon |
+| Open Chrome on the other route | Shield menu → **Option-click** the **Chrome** icon |
 | Use the Mac's route for Cursor and Claude proxy traffic | `./vpn-app-guard.sh off` |
 | Require Amnezia for Cursor and Claude proxy traffic again | `./vpn-app-guard.sh on` |
 
@@ -445,7 +446,7 @@ Start with `./amnezia-docker/amnezia.sh doctor`. Its report covers the Docker CL
 | `8877` returns `503` for public HTTPS | In Docker mode with the guard on, this is the expected result when the local Docker HTTP listener is down. Start Amnezia and test `8888` first. |
 | Cursor reports a proxy error or reconnects repeatedly | Confirm `8877` returns CONNECT `200`, quit and reopen Cursor, and check its network diagnostics. Confirm the three proxy keys were written to the intended Cursor settings file. |
 | Claude runs without the proxy | Quit Claude with **⌘Q**, launch through `./launchers/open-claude.sh`, and check guard status. Test a signed-in session inside the app. |
-| Chrome uses the wrong exit | Open it via the shield menu. In that window, open `chrome://version` and check the profile path for `Amnezia Switcher/Chrome` and the command line for `socks5://127.0.0.1:1080`. |
+| Chrome uses the wrong exit | Set Chrome to **Docker Amnezia** in **Apps via Amnezia…**, then click the Chrome icon. In that window, open `chrome://version` and check the profile path for `Amnezia Switcher/Chrome` and the command line for `socks5://127.0.0.1:1080`. |
 | Telegram cannot connect | Check the SOCKS5 HTTPS probe, then check that Telegram's active proxy is SOCKS5 at `127.0.0.1:1080`. A previously saved proxy may still be selected. |
 | Shield is missing or appears out of date | Reopen **Amnezia Switcher** from Spotlight. If it is missing after login, check `launchctl print "gui/$(id -u)/local.amnezia-switcher.login"` and rerun the switcher installer if the job is missing. |
 | Another VPN stops working when Amnezia starts | Compare `scutil --nc list` and `scutil --dns` before and after. Verify that Amnezia’s native mode is off when testing Docker mode alongside another VPN. |

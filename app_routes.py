@@ -173,14 +173,21 @@ def process_snapshot():
     return subprocess.check_output(["/bin/ps", "-xww", "-o", "pid=,args="], text=True)
 
 
-def open_app(app):
+def open_app(app, use_default=False):
     if not app["enabled"]:
         raise ValueError("Turn on the Amnezia switch for this app first.")
     path = app["path"]
     if not Path(path).is_dir():
         raise ValueError(f"Install {app['name']} before opening it through Amnezia.")
     kind = app["kind"]
-    if kind == "cursor":
+    if use_default:
+        if kind != "electron":
+            raise ValueError("Default launch routing is available for manually added Electron apps.")
+        _, main_bin = bundle_info(Path(path))
+        if any(f"--proxy-server={DOCKER_PROXY}" in flags for _, flags in main_processes(process_snapshot(), main_bin)):
+            raise ValueError(f"Quit {app['name']} with ⌘Q, then open it here again to use its default network settings.")
+        command = ["/usr/bin/open", "-a", path]
+    elif kind == "cursor":
         if cursor_settings().get("http.proxy") != GUARD_PROXY:
             raise ValueError("Turn Cursor’s Amnezia switch off and back on to apply its proxy settings.")
         command = ["/usr/bin/open", "-a", path]
@@ -236,11 +243,11 @@ def main(command="list", *args):
     if command == "status":
         app_status(load_state())
         return
-    if command == "open" and len(args) == 1:
+    if command in ("open", "open-default") and len(args) == 1:
         app = next((entry for entry in app_rows(load_state()) if entry["id"] == args[0]), None)
         if app is None:
             raise KeyError(args[0])
-        open_app(app)
+        open_app(app, use_default=command == "open-default")
         return
 
     STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)

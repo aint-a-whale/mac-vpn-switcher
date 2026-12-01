@@ -11,15 +11,6 @@ struct TimeZoneSettings: Codable {
     var enabled: Bool
     var apps: [App]
 
-    var menuSummary: String {
-        let names = apps.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        guard !names.isEmpty else { return "No time-zone apps selected" }
-        let shown = names.prefix(3).joined(separator: ", ")
-        let remaining = names.count - min(names.count, 3)
-        let suffix = remaining > 0 ? " +\(remaining) more" : ""
-        return "\(enabled ? "Time-zone apps" : "Time zone off") · \(shown)\(suffix)"
-    }
-
     mutating func edit() -> Bool {
         let zoneField = NSComboBox()
         zoneField.addItems(withObjectValues: TimeZone.knownTimeZoneIdentifiers)

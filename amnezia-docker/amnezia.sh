@@ -253,8 +253,9 @@ case "${1:-status}" in
       --proxy-server="$SOCKS_PROXY_URL" --disable-quic \
       --force-webrtc-ip-handling-policy=disable_non_proxied_udp
     ;;
-  open-chrome-native)
-    timezone_command launch "/Applications/Google Chrome.app" /usr/bin/open -a "Google Chrome"
+  open-chrome-default|open-chrome-native)
+    # Launch independently so Launch Services does not focus the Docker profile.
+    timezone_command launch "/Applications/Google Chrome.app" /usr/bin/open -na "Google Chrome"
     ;;
   configure-telegram)
     timezone_command launch "/Applications/Telegram.app" \
@@ -284,5 +285,5 @@ case "${1:-status}" in
     fi
     exec /usr/bin/python3 -B "$GUARD_DIR/app_routes.py" "$@"
     ;;
-  *) echo "Usage: $0 [status|doctor|compose|connect|disconnect|reconnect|off|open-native|disconnect-native|import-profile|prepare-app|open-chrome|open-chrome-native|open-telegram|configure-telegram|apps]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [status|doctor|compose|connect|disconnect|reconnect|off|open-native|disconnect-native|import-profile|prepare-app|open-chrome|open-chrome-default|open-telegram|configure-telegram|apps]" >&2; exit 2 ;;
 esac

@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Network Country",
+  "version": "1.0.0",
+  "description": "Shows the public network exit country for this Chrome profile.",
+  "permissions": ["alarms"],
+  "host_permissions": ["https://www.cloudflare.com/*"],
+  "incognito": "not_allowed",
+  "background": {
+    "service_worker": "country.js"
+  },
+  "action": {
+    "default_title": "Network Country · Click to check",
+    "default_icon": {
+      "16": "globe-16.png",
+      "32": "globe-32.png"
+    }
+  },
+  "icons": {
+    "16": "globe-16.png",
+    "32": "globe-32.png"
+  }
+}

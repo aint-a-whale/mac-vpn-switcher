@@ -1,21 +1,64 @@
 import Cocoa
 
+enum LaunchPreference: String, CaseIterable {
+    case system, docker
+
+    var alternate: Self { self == .system ? .docker : .system }
+
+    var title: String {
+        switch self {
+        case .system: return "Default"
+        case .docker: return "Docker Amnezia"
+        }
+    }
+}
+
 enum AppLaunch {
-    case chrome, telegram, managed(AppRoute)
+    case chrome, chromeDefault, telegram, managed(AppRoute), electronDefault(AppRoute)
+
+    private var preferenceKey: String? {
+        switch self {
+        case .chrome: return "launch-route.chrome"
+        case .managed(let app) where app.kind == "electron": return "launch-route.electron.\(app.id)"
+        default: return nil
+        }
+    }
+
+    var preference: LaunchPreference {
+        get {
+            guard let key = preferenceKey, let saved = UserDefaults.standard.string(forKey: key) else { return .docker }
+            return LaunchPreference(rawValue: saved) ?? .docker
+        }
+        nonmutating set {
+            guard let key = preferenceKey else { return }
+            UserDefaults.standard.set(newValue.rawValue, forKey: key)
+        }
+    }
+
+    func preferredLaunch(alternateChromeRoute: Bool = false) -> Self {
+        switch self {
+        case .chrome:
+            let route = alternateChromeRoute ? preference.alternate : preference
+            return route == .system ? .chromeDefault : .chrome
+        case .managed(let app) where preference == .system:
+            return .electronDefault(app)
+        default: return self
+        }
+    }
 
     var name: String {
         switch self {
-        case .chrome: return "Chrome"
+        case .chrome, .chromeDefault: return "Chrome"
         case .telegram: return "Telegram"
-        case .managed(let app): return app.name
+        case .managed(let app), .electronDefault(let app): return app.name
         }
     }
 
     var path: String {
         switch self {
-        case .chrome: return "/Applications/Google Chrome.app"
+        case .chrome, .chromeDefault: return "/Applications/Google Chrome.app"
         case .telegram: return "/Applications/Telegram.app"
-        case .managed(let app): return app.path
+        case .managed(let app), .electronDefault(let app): return app.path
         }
     }
 
@@ -25,7 +68,8 @@ enum AppLaunch {
 
     var help: String {
         switch self {
-        case .chrome: return "Open Chrome via Amnezia"
+        case .chrome: return "Open Chrome via Docker Amnezia"
+        case .chromeDefault, .electronDefault: return "Open \(name) using macOS routing"
         case .telegram: return "Open Telegram with its saved proxy settings"
         case .managed: return "Open \(name) via Amnezia"
         }
@@ -34,25 +78,28 @@ enum AppLaunch {
     var arguments: [String] {
         switch self {
         case .chrome: return ["open-chrome"]
+        case .chromeDefault: return ["open-chrome-default"]
         case .telegram: return ["open-telegram"]
         case .managed(let app): return ["apps", "open", app.id]
+        case .electronDefault(let app): return ["apps", "open-default", app.id]
         }
     }
 
-    var route: String {
-        if case .managed(let app) = self, app.kind == "claude" || app.kind == "cursor" {
-            return "guard"
+    var route: String? {
+        switch self {
+        case .chromeDefault, .electronDefault: return nil
+        case .managed(let app) where app.kind == "claude" || app.kind == "cursor": return "guard"
+        default: return "docker"
         }
-        return "docker"
     }
 
     var nativeOption: (arguments: [String], explanation: String)? {
         switch self {
         case .chrome:
-            return (["open-chrome-native"], "Keep Native to open your regular Chrome profile using macOS network routes.")
+            return (AppLaunch.chromeDefault.arguments, "Keep Native to open your regular Chrome profile using macOS network routes.")
         case .telegram:
             return (arguments, "Keep Native to open Telegram. If its Docker SOCKS5 proxy is enabled, turn it off in Telegram to use macOS network routes.")
-        case .managed:
+        case .chromeDefault, .managed, .electronDefault:
             return nil
         }
     }
@@ -79,7 +126,6 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let shortcutItem = NSMenuItem()
     private let timeZoneItem = NSMenuItem(title: "VPN Time Zone…", action: #selector(showTimeZoneSettings),
                                            keyEquivalent: "")
-    private let timeZoneAppsLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let modeControl = NSSegmentedControl(labels: ["Off", "Docker", "Native"],
                                                  trackingMode: .selectOne, target: nil, action: nil)
     private var controls: [NSMenuItem] = []
@@ -96,6 +142,9 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self?.run(arguments, completion: completion)
     }, openApp: { [weak self] app in
         self?.openApp(app)
+    }, onPreferenceChanged: { [weak self] in
+        guard let self else { return }
+        updateShortcuts(availableApps)
     }, onRoutesLoaded: { [weak self] apps in
         self?.updateShortcuts(apps)
     })
@@ -122,8 +171,6 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(apps)
         timeZoneItem.target = self
         menu.addItem(timeZoneItem)
-        timeZoneAppsLine.isEnabled = false
-        menu.addItem(timeZoneAppsLine)
         controls.append(timeZoneItem)
         menuNeedsUpdate(menu)
         add("Refresh Status", command: "status", to: menu)
@@ -151,7 +198,6 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
             atPath: "/Library/LaunchDaemons/local.amnezia-switcher.claude-timezone.plist"
         )
         timeZoneItem.isHidden = !helperInstalled
-        timeZoneAppsLine.isHidden = !helperInstalled
         guard helperInstalled else {
             updateTimeZoneBadges([])
             return
@@ -163,11 +209,9 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
               settings.isRegularFile == true, let fileSize = settings.fileSize, fileSize <= 65536,
               let data = try? Data(contentsOf: config),
               let selection = try? JSONDecoder().decode(TimeZoneSettings.self, from: data) else {
-            timeZoneAppsLine.title = "No time-zone apps selected"
             updateTimeZoneBadges([])
             return
         }
-        timeZoneAppsLine.title = selection.menuSummary
         updateTimeZoneBadges(selection.enabled ? Set(selection.apps.map(\.path)) : [])
     }
 
@@ -226,7 +270,11 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.showsBorderOnlyWhileMouseInside = true
             button.font = .systemFont(ofSize: 10)
             (button.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
-            let hint = switchesTimeZone ? "\(shortcut.help). Uses the configured VPN time zone." : shortcut.help
+            var hint = shortcut.preferredLaunch().help + "."
+            if case .chrome = shortcut {
+                hint += " Option-click for \(shortcut.preference.alternate.title)."
+            }
+            if switchesTimeZone { hint += " Uses the configured VPN time zone." }
             button.toolTip = hint
             button.setAccessibilityLabel(hint)
             button.tag = index
@@ -242,18 +290,24 @@ final class Switcher: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openShortcut(_ sender: NSButton) {
         guard !busy, shortcuts.indices.contains(sender.tag) else { return }
+        let alternate = NSEvent.modifierFlags.contains(.option)
         statusItem.menu?.cancelTracking()
-        openApp(shortcuts[sender.tag])
+        openApp(shortcuts[sender.tag], alternateChromeRoute: alternate)
     }
 
-    private func openApp(_ app: AppLaunch) {
+    private func openApp(_ shortcut: AppLaunch, alternateChromeRoute: Bool = false) {
         guard !busy else { return }
+        let app = shortcut.preferredLaunch(alternateChromeRoute: alternateChromeRoute)
         guard app.isInstalled else {
             showError("Install \(app.name) before opening it through Amnezia.")
             return
         }
         beginAction("Preparing to open \(app.name)…")
-        run(["prepare-app", app.route]) { [self] code, output in
+        guard let route = app.route else {
+            launchApp(app.arguments)
+            return
+        }
+        run(["prepare-app", route]) { [self] code, output in
             switch code {
             case 0:
                 launchApp(app.arguments)

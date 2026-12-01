@@ -22,6 +22,7 @@ final class AppsWindow: NSWindowController {
 
     private let run: Run
     private let openApp: (AppLaunch) -> Void
+    private let onPreferenceChanged: () -> Void
     private let onRoutesLoaded: ([AppRoute]) -> Void
     private let rows = NSStackView()
     private let feedback = NSTextField(wrappingLabelWithString: "")
@@ -30,9 +31,11 @@ final class AppsWindow: NSWindowController {
     private var busy = false
 
     init(run: @escaping Run, openApp: @escaping (AppLaunch) -> Void,
+         onPreferenceChanged: @escaping () -> Void,
          onRoutesLoaded: @escaping ([AppRoute]) -> Void) {
         self.run = run
         self.openApp = openApp
+        self.onPreferenceChanged = onPreferenceChanged
         self.onRoutesLoaded = onRoutesLoaded
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 570, height: 428),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
@@ -99,7 +102,7 @@ final class AppsWindow: NSWindowController {
         ])
     }
 
-    private func load(message: String = "Use Add App for Electron apps. Open them from this list to use Amnezia.") {
+    private func load(message: String = "Choose a route for Chrome or an added app. The menu icon uses your saved choice.") {
         setBusy(true)
         run(["apps", "list"]) { [self] code, output in
             if code != 0 {
@@ -132,12 +135,14 @@ final class AppsWindow: NSWindowController {
             guard installed || app.kind == "electron" else { continue }
             let toggle = RouteSwitch()
             toggle.state = app.enabled ? .on : .off
-            toggle.setAccessibilityLabel("Use Amnezia for \(app.name)")
+            let toggleLabel = app.kind == "electron" ? "Show \(app.name) in the shield menu" : "Use Amnezia for \(app.name)"
+            toggle.setAccessibilityLabel(toggleLabel)
+            toggle.toolTip = toggleLabel
             toggle.target = toggle
             toggle.action = #selector(RouteSwitch.invoke)
             toggle.handler = { [weak self] enabled in
                 let message = app.kind == "electron" && enabled
-                    ? "Use Open here to launch \(app.name) through Amnezia."
+                    ? "Choose a route, then use the \(app.name) icon or click Open."
                     : "Quit and reopen \(app.name) to apply its routing change."
                 self?.change(["apps", "set", app.id, enabled ? "on" : "off"],
                              message: message)
@@ -150,19 +155,14 @@ final class AppsWindow: NSWindowController {
                 }
                 actions.insert(remove, at: 0)
                 if app.enabled && installed {
-                    let open = button("Open", label: "Open \(app.name) via Amnezia") { [weak self] in
-                        self?.openApp(.managed(app))
-                    }
-                    actions.insert(open, at: 0)
+                    actions.insert(contentsOf: launchControls(for: .managed(app)), at: 0)
                 }
             }
             addRow(app.name, detail: installed ? app.detail : "App unavailable", path: app.path, actions: actions)
         }
         if AppLaunch.chrome.isInstalled {
-            let chrome = button("Open", label: "Open Chrome via Amnezia") { [weak self] in
-                self?.openApp(.chrome)
-            }
-            addRow("Google Chrome", detail: "Separate Chrome profile · SOCKS5", path: AppLaunch.chrome.path, actions: [chrome])
+            addRow("Google Chrome", detail: "Regular profile or separate VPN profile", path: AppLaunch.chrome.path,
+                   actions: launchControls(for: .chrome))
         }
         if AppLaunch.telegram.isInstalled {
             let telegram = button("Configure SOCKS5…", label: "Configure Telegram SOCKS5") { [weak self] in
@@ -170,6 +170,25 @@ final class AppsWindow: NSWindowController {
             }
             addRow("Telegram", detail: "Enable or disable the proxy in Telegram", path: AppLaunch.telegram.path, actions: [telegram])
         }
+    }
+
+    private func launchControls(for app: AppLaunch) -> [NSControl] {
+        let picker = RoutePicker(frame: .zero, pullsDown: false)
+        let options = LaunchPreference.allCases
+        picker.addItems(withTitles: options.map(\.title))
+        picker.selectItem(withTitle: app.preference.title)
+        picker.setAccessibilityLabel("Launch route for \(app.name)")
+        picker.target = picker
+        picker.action = #selector(RoutePicker.invoke)
+        picker.handler = { [weak self] index in
+            guard options.indices.contains(index) else { return }
+            app.preference = options[index]
+            self?.onPreferenceChanged()
+        }
+        let open = button("Open", label: "Open \(app.name) using its saved route") { [weak self] in
+            self?.openApp(app)
+        }
+        return [picker, open]
     }
 
     private func button(_ title: String, label: String, action: @escaping () -> Void) -> NSButton {
@@ -233,11 +252,11 @@ final class AppsWindow: NSWindowController {
         let picker = NSOpenPanel()
         picker.directoryURL = URL(fileURLWithPath: "/Applications")
         picker.allowedContentTypes = [.applicationBundle]
-        picker.message = "Choose an Electron app to open through Docker Amnezia."
+        picker.message = "Choose an Electron app to add to the shield menu."
         picker.prompt = "Add"
         picker.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let app = picker.url else { return }
-            self?.change(["apps", "add", app.path], message: "Use Open on the new row to launch the app through Amnezia.")
+            self?.change(["apps", "add", app.path], message: "Choose a route on the new row, then click the app icon in the shield menu.")
         }
     }
 
@@ -283,6 +302,11 @@ private final class FlippedView: NSView {
 private final class RouteSwitch: NSSwitch {
     var handler: ((Bool) -> Void)?
     @objc func invoke() { handler?(state == .on) }
+}
+
+private final class RoutePicker: NSPopUpButton {
+    var handler: ((Int) -> Void)?
+    @objc func invoke() { handler?(indexOfSelectedItem) }
 }
 
 private final class RouteButton: NSButton {
